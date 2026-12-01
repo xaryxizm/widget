@@ -1,0 +1,408 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Write project
+        run: |
+          set -e
+          test -f schedule.txt
+          P=app/src/main
+          J=$P/java/com/lessons/widget
+          mkdir -p $J $P/res/layout $P/res/drawable $P/res/xml $P/assets
+          cp schedule.txt $P/assets/schedule.txt
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "LessonWidget"
+          include ':app'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+              id 'org.jetbrains.kotlin.android' version '1.9.24' apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2g
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+          android {
+              namespace 'com.lessons.widget'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.lessons.widget'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = '17' }
+          }
+          EOF
+
+          cat > $P/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+              <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+              <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+              <application
+                  android:label="Уроки"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <receiver android:name=".LessonWidget" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                          <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                          <action android:name="android.intent.action.TIME_SET"/>
+                          <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                          <action android:name="com.lessons.widget.TICK"/>
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.appwidget.provider"
+                          android:resource="@xml/widget_info"/>
+                  </receiver>
+              </application>
+          </manifest>
+          EOF
+
+          cat > $P/res/xml/widget_info.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+              android:minWidth="250dp"
+              android:minHeight="110dp"
+              android:targetCellWidth="4"
+              android:targetCellHeight="2"
+              android:updatePeriodMillis="1800000"
+              android:initialLayout="@layout/widget"
+              android:resizeMode="horizontal|vertical"
+              android:widgetCategory="home_screen"/>
+          EOF
+
+          cat > $P/res/drawable/bg.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <gradient android:startColor="#C99A3D" android:endColor="#5B3414" android:angle="315"/>
+              <corner android:radius="24dp"/>
+          </shape>
+          EOF
+
+          cat > $P/res/drawable/panel.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#33FFFFFF"/>
+              <corner android:radius="16dp"/>
+          </shape>
+          EOF
+
+          cat > $P/res/layout/widget.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:orientation="horizontal"
+              android:background="@drawable/bg"
+              android:padding="12dp">
+
+              <LinearLayout
+                  android:layout_width="0dp"
+                  android:layout_height="match_parent"
+                  android:layout_weight="1"
+                  android:orientation="vertical"
+                  android:gravity="center_vertical">
+                  <TextView
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:text="СЛЕДУЮЩИЙ УРОК"
+                      android:textColor="#E6C27A"
+                      android:textSize="10sp"/>
+                  <TextView
+                      android:id="@+id/title"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:maxLines="1"
+                      android:ellipsize="end"
+                      android:textColor="#FFFFFF"
+                      android:textSize="20sp"
+                      android:textStyle="bold"/>
+                  <TextView
+                      android:id="@+id/time"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:maxLines="1"
+                      android:textColor="#FFFFFF"
+                      android:textSize="24sp"
+                      android:textStyle="bold"/>
+                  <TextView
+                      android:id="@+id/info"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:maxLines="1"
+                      android:ellipsize="end"
+                      android:textColor="#F3D488"
+                      android:textSize="13sp"/>
+              </LinearLayout>
+
+              <LinearLayout
+                  android:layout_width="0dp"
+                  android:layout_height="match_parent"
+                  android:layout_weight="0.85"
+                  android:layout_marginStart="10dp"
+                  android:orientation="vertical"
+                  android:gravity="center_vertical"
+                  android:background="@drawable/panel"
+                  android:padding="8dp">
+                  <TextView
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:text="ДАЛЬШЕ"
+                      android:textColor="#E6C27A"
+                      android:textSize="10sp"/>
+                  <TextView
+                      android:id="@+id/n1"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:maxLines="2"
+                      android:textColor="#FFFFFF"
+                      android:textSize="11sp"/>
+                  <TextView
+                      android:id="@+id/n2"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:maxLines="2"
+                      android:textColor="#FFFFFF"
+                      android:textSize="11sp"/>
+                  <TextView
+                      android:id="@+id/n3"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:maxLines="2"
+                      android:textColor="#FFFFFF"
+                      android:textSize="11sp"/>
+              </LinearLayout>
+          </LinearLayout>
+          EOF
+
+          cat > $J/MainActivity.kt <<'EOF'
+          package com.lessons.widget
+
+          import android.app.Activity
+          import android.os.Bundle
+          import android.widget.TextView
+
+          class MainActivity : Activity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val t = TextView(this)
+                  t.text = "Виджет «Уроки» готов.\n\nДобавь его: долгое нажатие на рабочем столе, потом Виджеты, потом Уроки."
+                  t.textSize = 18f
+                  t.setPadding(48, 96, 48, 48)
+                  setContentView(t)
+                  LessonWidget.updateAll(this)
+              }
+          }
+          EOF
+
+          cat > $J/LessonWidget.kt <<'EOF'
+          package com.lessons.widget
+
+          import android.app.AlarmManager
+          import android.app.PendingIntent
+          import android.appwidget.AppWidgetManager
+          import android.appwidget.AppWidgetProvider
+          import android.content.ComponentName
+          import android.content.Context
+          import android.content.Intent
+          import android.os.Build
+          import android.text.Html
+          import android.widget.RemoteViews
+          import java.util.Calendar
+
+          class Lesson(val day: Int, val num: Int, val name: String, val room: String)
+          class Slot(val lesson: Lesson, val start: Long, val end: Long, val offset: Int)
+
+          class LessonWidget : AppWidgetProvider() {
+
+              override fun onUpdate(ctx: Context, m: AppWidgetManager, ids: IntArray) {
+                  updateAll(ctx)
+              }
+
+              override fun onReceive(ctx: Context, intent: Intent) {
+                  super.onReceive(ctx, intent)
+                  when (intent.action) {
+                      TICK, Intent.ACTION_BOOT_COMPLETED,
+                      Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> updateAll(ctx)
+                  }
+              }
+
+              companion object {
+                  const val TICK = "com.lessons.widget.TICK"
+                  private val DAYS = arrayOf("Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота")
+                  private val SHORT = arrayOf("вс", "пн", "вт", "ср", "чт", "пт", "сб")
+
+                  private fun mins(s: String): Int {
+                      val p = s.split(":")
+                      return p[0].trim().toInt() * 60 + p[1].trim().toInt()
+                  }
+
+                  private fun cal(ms: Long): Calendar {
+                      val c = Calendar.getInstance()
+                      c.timeInMillis = ms
+                      return c
+                  }
+
+                  private fun fmt(ms: Long): String {
+                      val c = cal(ms)
+                      return "" + c.get(Calendar.HOUR_OF_DAY) + ":" + c.get(Calendar.MINUTE).toString().padStart(2, '0')
+                  }
+
+                  private fun slots(ctx: Context, now: Long): List<Slot> {
+                      val bells = HashMap<Int, IntArray>()
+                      val lessons = ArrayList<Lesson>()
+                      ctx.assets.open("schedule.txt").bufferedReader(Charsets.UTF_8).useLines { lines ->
+                          for (raw in lines) {
+                              try {
+                                  val line = raw.trim().removePrefix("\uFEFF")
+                                  if (line.isEmpty() || line.startsWith("#")) continue
+                                  val p = line.split("|").map { it.trim() }
+                                  if (p[0] == "B") {
+                                      bells[p[1].toInt()] = intArrayOf(mins(p[2]), mins(p[3]))
+                                  } else {
+                                      lessons.add(Lesson(p[0].toInt(), p[1].toInt(), p[2], if (p.size > 3) p[3] else ""))
+                                  }
+                              } catch (e: Exception) {
+                              }
+                          }
+                      }
+                      val out = ArrayList<Slot>()
+                      for (off in 0..7) {
+                          val c = cal(now)
+                          c.add(Calendar.DAY_OF_YEAR, off)
+                          c.set(Calendar.HOUR_OF_DAY, 0)
+                          c.set(Calendar.MINUTE, 0)
+                          c.set(Calendar.SECOND, 0)
+                          c.set(Calendar.MILLISECOND, 0)
+                          val d = (c.get(Calendar.DAY_OF_WEEK) + 5) % 7 + 1
+                          for (l in lessons.filter { it.day == d }.sortedBy { it.num }) {
+                              val b = bells[l.num] ?: continue
+                              val st = c.timeInMillis + b[0] * 60000L
+                              val en = c.timeInMillis + b[1] * 60000L
+                              if (en > now) out.add(Slot(l, st, en, off))
+                          }
+                      }
+                      return out
+                  }
+
+                  fun updateAll(ctx: Context) {
+                      val mgr = AppWidgetManager.getInstance(ctx)
+                      val ids = mgr.getAppWidgetIds(ComponentName(ctx, LessonWidget::class.java))
+                      if (ids.isEmpty()) return
+                      val now = System.currentTimeMillis()
+                      val s = try { slots(ctx, now) } catch (e: Exception) { emptyList<Slot>() }
+                      val rv = RemoteViews(ctx.packageName, R.layout.widget)
+                      val next = intArrayOf(R.id.n1, R.id.n2, R.id.n3)
+                      if (s.isEmpty()) {
+                          rv.setTextViewText(R.id.title, "Нет уроков")
+                          rv.setTextViewText(R.id.time, "—")
+                          rv.setTextViewText(R.id.info, "Проверь schedule.txt")
+                          for (id in next) rv.setTextViewText(id, "")
+                      } else {
+                          val m = s[0]
+                          val running = now >= m.start
+                          val day = when (m.offset) {
+                              0 -> if (running) "Сегодня · идёт" else "Сегодня"
+                              1 -> "Завтра"
+                              else -> DAYS[cal(m.start).get(Calendar.DAY_OF_WEEK) - 1]
+                          }
+                          val room = if (m.lesson.room.isNotEmpty()) " · каб. " + m.lesson.room else ""
+                          rv.setTextViewText(R.id.title, m.lesson.name)
+                          rv.setTextViewText(R.id.time, fmt(m.start) + " – " + fmt(m.end))
+                          rv.setTextViewText(R.id.info, day + room)
+                          for (i in 0..2) {
+                              val x = s.getOrNull(i + 1)
+                              if (x == null) {
+                                  rv.setTextViewText(next[i], "")
+                              } else {
+                                  val pre = if (x.offset == m.offset) "" else SHORT[cal(x.start).get(Calendar.DAY_OF_WEEK) - 1] + " "
+                                  val xr = if (x.lesson.room.isNotEmpty()) " · каб. " + x.lesson.room else ""
+                                  val html = "<b>" + x.lesson.name + "</b><br>" + pre + fmt(x.start) + xr
+                                  rv.setTextViewText(next[i], Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY))
+                              }
+                          }
+                      }
+                      mgr.updateAppWidget(ids, rv)
+                      schedule(ctx, s, now)
+                  }
+
+                  private fun schedule(ctx: Context, s: List<Slot>, now: Long) {
+                      var at = now + 3600000L
+                      if (s.isNotEmpty()) {
+                          val m = s[0]
+                          val t = (if (now < m.start) m.start else m.end) + 1000L
+                          if (t < at) at = t
+                      }
+                      val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                      val pi = PendingIntent.getBroadcast(
+                          ctx, 0,
+                          Intent(ctx, LessonWidget::class.java).setAction(TICK),
+                          PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                      )
+                      try {
+                          if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
+                              am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                          } else {
+                              am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                          }
+                      } catch (e: Exception) {
+                          am.set(AlarmManager.RTC_WAKEUP, at, pi)
+                      }
+                  }
+              }
+          }
+          EOF
+
+      - name: Build
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LessonWidget-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
